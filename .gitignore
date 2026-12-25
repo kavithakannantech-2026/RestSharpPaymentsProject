@@ -1,0 +1,24 @@
+
+# Build output
+bin/
+obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Test results
+TestResults/
+*.trx
+
+# Allure generated reports
+allure-report/
+allure-results/
+
+# IDE
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
