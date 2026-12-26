@@ -5,7 +5,9 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using NLog;
+using Allure.NUnit;
 
+[AllureNUnit]
 public class BaseTest
 {
     protected RestClient client = null!;
