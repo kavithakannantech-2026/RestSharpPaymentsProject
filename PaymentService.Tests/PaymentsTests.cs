@@ -5,71 +5,13 @@ using System.Net;
 using System.Text.Json;
 
 [TestFixture]
-public class PaymentTests
+public class PaymentTests : BaseTest
 {
-    private RestClient client;
-    private string accessToken = "";
-
-    private const string BaseUrl = "http://localhost:5100";
-
     private readonly JsonSerializerOptions jsonOptions =
-        new JsonSerializerOptions
+        new()
         {
             PropertyNameCaseInsensitive = true
         };
-
-    // =====================================
-    // SETUP - Initialize Client and Login
-    // =====================================
-
-    [SetUp]
-    public async Task Setup()
-    {
-        client = new RestClient(BaseUrl);
-
-        // Call Login API
-        var loginRequest = new RestRequest(
-            "/api/login", Method.Post);
-
-        loginRequest.AddJsonBody(new
-        {
-            Username = "testuser",
-            Password = "password123"
-        });
-
-        var loginResponse =
-            await client.ExecuteAsync(loginRequest);
-
-        Assert.That(loginResponse.StatusCode,
-            Is.EqualTo(HttpStatusCode.OK),
-            "Login API failed");
-
-        // Extract token dynamically
-        var loginData =
-            JsonSerializer.Deserialize<LoginResponse>(
-                loginResponse.Content!,
-                jsonOptions);
-
-        Assert.That(loginData, Is.Not.Null);
-        Assert.That(loginData!.AccessToken,
-            Is.Not.Null.And.Not.Empty);
-
-        accessToken = loginData.AccessToken;
-
-        Console.WriteLine(
-            "Access token retrieved successfully");
-    }
-
-    // =====================================
-    // REUSABLE BEARER TOKEN HELPER
-    // =====================================
-
-    private void AddBearerToken(RestRequest request)
-    {
-        request.AddHeader(
-            "Authorization",
-            $"Bearer {accessToken}");
-    }
 
     // =====================================
     // 1. LOGIN - VALID CREDENTIALS
@@ -78,8 +20,7 @@ public class PaymentTests
     [Test]
     public async Task Login_WithValidCredentials_ShouldReturnToken()
     {
-        var request = new RestRequest(
-            "/api/login", Method.Post);
+        var request = new RestRequest("/api/login", Method.Post);
 
         request.AddJsonBody(new
         {
@@ -108,8 +49,7 @@ public class PaymentTests
     [Test]
     public async Task Login_WithInvalidCredentials_ShouldReturnUnauthorized()
     {
-        var request = new RestRequest(
-            "/api/login", Method.Post);
+        var request = new RestRequest("/api/login", Method.Post);
 
         request.AddJsonBody(new
         {
@@ -124,25 +64,21 @@ public class PaymentTests
     }
 
     // =====================================
-    // 3. POSITIVE TEST - CREATE PAYMENT
+    // 3. CREATE PAYMENT
     // =====================================
 
     [Test]
     public async Task CreatePayment_ShouldReturnSuccess()
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
-
-        AddBearerToken(request);
-
-        request.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "123456",
             ToAccount = "789012",
             Amount = 500
-        });
+        };
 
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", paymentRequest);
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
@@ -151,43 +87,33 @@ public class PaymentTests
     }
 
     // =====================================
-    // 4. POSITIVE TEST - GET PAYMENT
+    // 4. GET PAYMENT
     // =====================================
 
     [Test]
     public async Task GetPayment_ShouldReturnSuccess()
     {
-        var postRequest = new RestRequest(
-            "/api/payments", Method.Post);
-
-        AddBearerToken(postRequest);
-
-        postRequest.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "123456",
             ToAccount = "789012",
             Amount = 500
-        });
+        };
 
-        var postResponse =
-            await client.ExecuteAsync(postRequest);
+        var postResponse = await apiClient.PostAsync(
+            "/api/payments", paymentRequest);
 
         Assert.That(postResponse.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
 
-        using var json =
-            JsonDocument.Parse(postResponse.Content!);
+        var payment =
+            JsonSerializer.Deserialize<PaymentResponse>(
+                postResponse.Content!, jsonOptions);
 
-        int paymentId =
-            json.RootElement.GetProperty("id").GetInt32();
+        Assert.That(payment, Is.Not.Null);
 
-        var getRequest = new RestRequest(
-            $"/api/payments/{paymentId}", Method.Get);
-
-        AddBearerToken(getRequest);
-
-        var getResponse =
-            await client.ExecuteAsync(getRequest);
+        var getResponse = await apiClient.GetAsync(
+            $"/api/payments/{payment!.Id}");
 
         Assert.That(getResponse.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
@@ -197,62 +123,63 @@ public class PaymentTests
 
     // =====================================
     // 5. DATA-DRIVEN POSITIVE TESTING
+    // DATA READ FROM JSON
     // =====================================
 
-    [TestCase(100)]
-    [TestCase(500)]
-    [TestCase(1000)]
-    public async Task CreatePayment_WithValidAmount_ShouldReturnSuccess(
-        decimal amount)
+    [TestCaseSource(typeof(PaymentDataSource),
+        nameof(PaymentDataSource.ValidPayments))]
+    public async Task CreatePayment_WithValidData(
+        PaymentTestData payment)
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
+        TestContext.Out.WriteLine(
+            $"Testing valid amount: {payment.Amount}");
 
-        AddBearerToken(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", payment);
 
-        request.AddJsonBody(new
-        {
-            FromAccount = "123456",
-            ToAccount = "789012",
-            Amount = amount
-        });
-
-        var response = await client.ExecuteAsync(request);
-
-        Console.WriteLine("Testing Amount: " + amount);
-        Console.WriteLine("Status Code: " + response.StatusCode);
+        TestContext.Out.WriteLine(
+            $"Status Code: {response.StatusCode}");
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
+
+        var result =
+            JsonSerializer.Deserialize<PaymentResponse>(
+                response.Content!, jsonOptions);
+
+        Assert.That(result, Is.Not.Null);
+
+        Assert.That(result!.FromAccount,
+            Is.EqualTo(payment.FromAccount));
+
+        Assert.That(result.ToAccount,
+            Is.EqualTo(payment.ToAccount));
+
+        Assert.That(result.Amount,
+            Is.EqualTo(payment.Amount));
+
+        Assert.That(result.Status,
+            Is.EqualTo("Success"));
     }
 
     // =====================================
     // 6. DATA-DRIVEN NEGATIVE TESTING
+    // DATA READ FROM JSON
     // =====================================
 
-    [TestCase(0)]
-    [TestCase(-100)]
-    [TestCase(-500)]
-    [TestCase(-1000)]
-    public async Task CreatePayment_WithInvalidAmount_ShouldReturnBadRequest(
-        decimal amount)
+    [TestCaseSource(typeof(PaymentDataSource),
+        nameof(PaymentDataSource.InvalidPayments))]
+    public async Task CreatePayment_WithInvalidData(
+        PaymentTestData payment)
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
+        TestContext.Out.WriteLine(
+            $"Testing invalid amount: {payment.Amount}");
 
-        AddBearerToken(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", payment);
 
-        request.AddJsonBody(new
-        {
-            FromAccount = "123456",
-            ToAccount = "789012",
-            Amount = amount
-        });
-
-        var response = await client.ExecuteAsync(request);
-
-        Console.WriteLine("Testing Invalid Amount: " + amount);
-        Console.WriteLine("Status Code: " + response.StatusCode);
+        TestContext.Out.WriteLine(
+            $"Status Code: {response.StatusCode}");
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.BadRequest));
@@ -265,12 +192,8 @@ public class PaymentTests
     [Test]
     public async Task GetPayment_WithInvalidId_ShouldReturnNotFound()
     {
-        var request = new RestRequest(
-            "/api/payments/999999", Method.Get);
-
-        AddBearerToken(request);
-
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.GetAsync(
+            "/api/payments/999999");
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.NotFound));
@@ -283,19 +206,15 @@ public class PaymentTests
     [Test]
     public async Task CreatePayment_WithMissingFromAccount_ShouldReturnBadRequest()
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
-
-        AddBearerToken(request);
-
-        request.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "",
             ToAccount = "789012",
             Amount = 500
-        });
+        };
 
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", paymentRequest);
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.BadRequest));
@@ -308,19 +227,15 @@ public class PaymentTests
     [Test]
     public async Task CreatePayment_WithMissingToAccount_ShouldReturnBadRequest()
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
-
-        AddBearerToken(request);
-
-        request.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "123456",
             ToAccount = "",
             Amount = 500
-        });
+        };
 
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", paymentRequest);
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.BadRequest));
@@ -333,19 +248,15 @@ public class PaymentTests
     [Test]
     public async Task CreatePayment_ShouldValidateJsonResponse()
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
-
-        AddBearerToken(request);
-
-        request.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "123456",
             ToAccount = "789012",
             Amount = 500
-        });
+        };
 
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", paymentRequest);
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
@@ -370,25 +281,22 @@ public class PaymentTests
     public async Task CreatePayment_ThenGetPayment_ShouldReturnSameDetails()
     {
         // Step 1: Create payment
-        var postRequest = new RestRequest(
-            "/api/payments", Method.Post);
 
-        AddBearerToken(postRequest);
-
-        postRequest.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "123456",
             ToAccount = "789012",
             Amount = 750
-        });
+        };
 
-        var postResponse =
-            await client.ExecuteAsync(postRequest);
+        var postResponse = await apiClient.PostAsync(
+            "/api/payments", paymentRequest);
 
         Assert.That(postResponse.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
 
         // Step 2: Extract payment response
+
         var createdPayment =
             JsonSerializer.Deserialize<PaymentResponse>(
                 postResponse.Content!, jsonOptions);
@@ -397,27 +305,27 @@ public class PaymentTests
 
         int paymentId = createdPayment!.Id;
 
-        Console.WriteLine("Generated Payment ID: " + paymentId);
+        TestContext.Out.WriteLine(
+            "Generated Payment ID: " + paymentId);
 
-        // Step 3: Use dynamic ID in GET request
-        var getRequest = new RestRequest(
-            $"/api/payments/{paymentId}", Method.Get);
+        // Step 3: GET using dynamic payment ID
 
-        AddBearerToken(getRequest);
-
-        var getResponse =
-            await client.ExecuteAsync(getRequest);
+        var getResponse = await apiClient.GetAsync(
+            $"/api/payments/{paymentId}");
 
         Assert.That(getResponse.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
 
         // Step 4: Deserialize GET response
+
         var retrievedPayment =
             JsonSerializer.Deserialize<PaymentResponse>(
                 getResponse.Content!, jsonOptions);
 
         // Step 5: Validate response fields
+
         Assert.That(retrievedPayment, Is.Not.Null);
+
         Assert.That(retrievedPayment!.Id,
             Is.EqualTo(createdPayment.Id));
 
@@ -441,12 +349,8 @@ public class PaymentTests
     [Test]
     public async Task GetPayment_WithoutToken_ShouldReturnUnauthorized()
     {
-        var request = new RestRequest(
-            "/api/payments/1", Method.Get);
-
-        // Intentionally no token
-
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.GetAsync(
+            "/api/payments/1", false);
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.Unauthorized));
@@ -479,19 +383,15 @@ public class PaymentTests
     [Test]
     public async Task CreatePayment_WithoutToken_ShouldReturnUnauthorized()
     {
-        var request = new RestRequest(
-            "/api/payments", Method.Post);
-
-        request.AddJsonBody(new
+        var paymentRequest = new
         {
             FromAccount = "123456",
             ToAccount = "789012",
             Amount = 500
-        });
+        };
 
-        // Intentionally no token
-
-        var response = await client.ExecuteAsync(request);
+        var response = await apiClient.PostAsync(
+            "/api/payments", paymentRequest, false);
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.Unauthorized));
@@ -522,16 +422,6 @@ public class PaymentTests
 
         Assert.That(response.StatusCode,
             Is.EqualTo(HttpStatusCode.Unauthorized));
-    }
-
-    // =====================================
-    // CLEANUP
-    // =====================================
-
-    [TearDown]
-    public void Cleanup()
-    {
-        client?.Dispose();
     }
 }
 

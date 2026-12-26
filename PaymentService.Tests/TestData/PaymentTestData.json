@@ -1,0 +1,38 @@
+
+{
+  "ValidPayments": [
+    {
+      "FromAccount": "ACC1001",
+      "ToAccount": "ACC2001",
+      "Amount": 100
+    },
+    {
+      "FromAccount": "ACC1002",
+      "ToAccount": "ACC2002",
+      "Amount": 500
+    },
+    {
+      "FromAccount": "ACC1003",
+      "ToAccount": "ACC2003",
+      "Amount": 1000
+    }
+  ],
+  "InvalidPayments": [
+    {
+      "FromAccount": "ACC1001",
+      "ToAccount": "ACC2001",
+      "Amount": 0
+    },
+    {
+      "FromAccount": "ACC1002",
+      "ToAccount": "ACC2002",
+      "Amount": -100
+    },
+    {
+    "FromAccount": "ACC1003",
+    "ToAccount": "ACC2003",
+    "Amount": -500
+     }
+
+  ]
+}
