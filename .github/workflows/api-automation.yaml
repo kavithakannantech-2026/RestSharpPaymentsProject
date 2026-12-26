@@ -1,0 +1,75 @@
+
+name: RestSharp API Automation CI
+
+on:
+  push:
+    branches:
+      - master
+      - main
+
+  pull_request:
+    branches:
+      - master
+      - main
+
+jobs:
+  api-automation:
+    runs-on: ubuntu-latest
+
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+
+    steps:
+
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore Dependencies
+        run: dotnet restore PaymentService.Tests/PaymentService.Tests.csproj
+
+      - name: Build Payment Service
+        run: dotnet build PaymentService/PaymentService.csproj --configuration Release
+
+      - name: Start Payment API
+        run: |
+          nohup dotnet run \
+            --project PaymentService/PaymentService.csproj \
+            --configuration Release \
+            --no-build \
+            --urls http://localhost:5100 \
+            > api.log 2>&1 &
+
+      - name: Wait for API
+        run: |
+          for i in {1..30}; do
+            if curl -fsS http://localhost:5100/openapi/v1.json > /dev/null; then
+              echo "Payment API is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Payment API failed to start"
+          cat api.log
+          exit 1
+
+      - name: Run NUnit API Automation Tests
+        run: |
+          dotnet test PaymentService.Tests/PaymentService.Tests.csproj \
+            --configuration Release \
+            --logger "trx;LogFileName=api-test-results.trx"
+
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: API-Automation-Test-Results
+          path: |
+            **/TestResults/*.trx
+            api.log
+          if-no-files-found: warn
