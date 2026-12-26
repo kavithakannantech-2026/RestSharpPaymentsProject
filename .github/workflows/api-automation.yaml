@@ -29,6 +29,15 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install Java
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y openjdk-17-jre-headless
+          java -version
+
+      - name: Install Allure CLI
+        run: npm install -g allure-commandline@2.34.1
+
       - name: Restore Dependencies
         run: dotnet restore PaymentService.Tests/PaymentService.Tests.csproj
 
@@ -64,12 +73,26 @@ jobs:
             --configuration Release \
             --logger "trx;LogFileName=api-test-results.trx"
 
-      - name: Upload Test Results
+      - name: Generate Allure HTML Report
         if: always()
-        uses: actions/upload-artifact@v7
+        run: |
+          RESULTS_DIR="PaymentService.Tests/bin/Release/net10.0/allure-results"
+
+          if [ -d "$RESULTS_DIR" ] && [ -n "$(find "$RESULTS_DIR" -type f -print -quit)" ]; then
+            allure generate "$RESULTS_DIR" --clean -o allure-report
+          else
+            echo "Allure results directory is missing or empty"
+            exit 1
+          fi
+
+      - name: Upload Test and Allure Reports
+        if: always()
+        uses: actions/upload-artifact@v6
         with:
-          name: API-Automation-Test-Results
+          name: API-Automation-Reports
           path: |
             **/TestResults/*.trx
+            PaymentService.Tests/bin/Release/net10.0/allure-results/
+            allure-report/
             api.log
           if-no-files-found: warn
